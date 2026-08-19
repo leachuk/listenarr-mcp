@@ -5,6 +5,12 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 # cluster nodes run (checked against the registry: linux/amd64).
 REGISTRY  ?= 192.168.0.129:30050
 NAMESPACE ?= mcp
+
+# The ToolHive manifests are owned by the helm-media repo, not this one - one
+# cluster resource, one file. See k8s/README.md. Override if it lives elsewhere.
+MANIFESTS ?= $(CURDIR)/../helm-media/mcp-listenarr
+MCPSERVER := $(MANIFESTS)/mcp-listenarr-mcpserver.yaml
+NODEPORT  := $(MANIFESTS)/mcp-listenarr-nodeport.yaml
 IMAGE    := $(REGISTRY)/$(BINARY)
 PLATFORM ?= linux/amd64
 TARBALL  := build/$(BINARY)-$(VERSION).tar
@@ -67,16 +73,22 @@ docker-push:
 	skopeo copy --dest-tls-verify=false docker-archive:$(TARBALL) docker://$(IMAGE):latest
 	rm -f $(TARBALL)
 
-## deploy: Build, push, and roll the ToolHive MCPServer onto the new image
+## deploy: Build, push, bump the manifest's image tag, and apply it
+# Rewrites `image:` in the helm-media manifest and applies THAT, rather than
+# patching the live object directly - patching left the file claiming an old tag
+# while the cluster ran a new one, with no way to tell from either repo.
 deploy: docker-build docker-push
-	kubectl -n $(NAMESPACE) patch mcpserver mcp-listenarr \
-		--type=merge -p '{"spec":{"image":"$(IMAGE):$(VERSION)"}}'
+	@test -f $(MCPSERVER) || { echo "not found: $(MCPSERVER)"; echo "set MANIFESTS=/path/to/helm-media/mcp-listenarr"; exit 1; }
+	sed -i '' -E 's|^([[:space:]]*image:[[:space:]]*).*$$|\1$(IMAGE):$(VERSION)|' $(MCPSERVER)
+	kubectl apply -f $(MCPSERVER)
 	kubectl -n $(NAMESPACE) rollout status deployment/mcp-listenarr --timeout=120s
+	@echo "manifest updated to $(IMAGE):$(VERSION) - commit it in the helm-media repo"
 
 ## k8s-apply: Create the MCPServer (the api-key secret must exist first)
 k8s-apply:
-	kubectl apply -f k8s/mcpserver.yaml
-	kubectl apply -f k8s/nodeport.yaml
+	@test -f $(MCPSERVER) || { echo "not found: $(MCPSERVER)"; echo "set MANIFESTS=/path/to/helm-media/mcp-listenarr"; exit 1; }
+	kubectl apply -f $(MCPSERVER)
+	kubectl apply -f $(NODEPORT)
 
 ## k8s-secret: Create the API key secret interactively
 k8s-secret:
@@ -86,12 +98,16 @@ k8s-secret:
 
 ## k8s-delete: Remove the MCPServer and its nodeport
 k8s-delete:
-	kubectl delete -f k8s/nodeport.yaml --ignore-not-found
-	kubectl delete -f k8s/mcpserver.yaml --ignore-not-found
+	kubectl delete -f $(NODEPORT) --ignore-not-found
+	kubectl delete -f $(MCPSERVER) --ignore-not-found
 
 ## k8s-status: Show the MCPServer's state and endpoint
 k8s-status:
 	kubectl -n $(NAMESPACE) get mcpserver mcp-listenarr
+
+## registry-tags: List the tags currently in the local registry
+registry-tags:
+	@curl -s http://$(REGISTRY)/v2/$(BINARY)/tags/list; echo
 
 ## k8s-logs: Tail the server's logs
 k8s-logs:

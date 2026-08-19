@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	la "listenarr-mcp/internal/listenarr"
 )
 
 func TestLibraryList_ReturnsCompactBooks(t *testing.T) {
@@ -138,8 +140,21 @@ func TestLibraryGet_ReturnsDetailFieldsAbsentFromTheCompactView(t *testing.T) {
 }
 
 func TestLibraryAdd_ResolvesTheASINBeforeAdding(t *testing.T) {
+	// The metadata endpoint returns AudibleBookResponse: authors, narrators,
+	// genres, and series are OBJECT lists, and runtime is lengthMinutes.
+	// /library/add binds string lists — posting this shape verbatim fails with
+	// "The JSON value could not be converted to System.String. Path: $.metadata.authors".
 	mc := newMockClient().
-		on("GET /metadata/audible/B08G9PRS1K", map[string]any{"title": "Project Hail Mary", "asin": "B08G9PRS1K"}).
+		on("GET /metadata/audible/B08G9PRS1K", map[string]any{
+			"title": "Project Hail Mary", "asin": "B08G9PRS1K",
+			"authors":       []any{map[string]any{"name": "Andy Weir", "asin": "B00G0WYW92"}},
+			"narrators":     []any{map[string]any{"name": "Ray Porter"}},
+			"genres":        []any{map[string]any{"name": "Science Fiction", "type": "genre"}},
+			"series":        []any{map[string]any{"name": "Hail Mary", "position": "1", "asin": "B0SERIES"}},
+			"lengthMinutes": float64(970),
+			"releaseDate":   "2021-05-04T00:00:00Z",
+			"isbn":          "9780593135204",
+		}).
 		on("POST /library/add", map[string]any{"id": 7, "title": "Project Hail Mary", "monitored": true})
 
 	text := resultText(t, callTool(t, mc, "", "listenarr_library_add", map[string]any{
@@ -157,8 +172,28 @@ func TestLibraryAdd_ResolvesTheASINBeforeAdding(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected a map body, got %T", mc.lastCall().Body)
 	}
-	if body["metadata"] == nil {
-		t.Error("expected the resolved metadata to be included in the add request")
+	meta, ok := body["metadata"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected flattened metadata in the add request, got %T", body["metadata"])
+	}
+	// Object lists must arrive as plain string lists or binding fails.
+	if authors := la.ToStringSlice(meta["authors"]); len(authors) != 1 || authors[0] != "Andy Weir" {
+		t.Errorf("authors must be flattened to name strings, got %v", meta["authors"])
+	}
+	if narrators := la.ToStringSlice(meta["narrators"]); len(narrators) != 1 || narrators[0] != "Ray Porter" {
+		t.Errorf("narrators must be flattened, got %v", meta["narrators"])
+	}
+	if meta["series"] != "Hail Mary" || meta["seriesNumber"] != "1" {
+		t.Errorf("series objects must map to series/seriesNumber strings, got %v / %v", meta["series"], meta["seriesNumber"])
+	}
+	if fmt.Sprint(meta["runtime"]) != "970" {
+		t.Errorf("lengthMinutes must map to runtime, got %v", meta["runtime"])
+	}
+	if meta["publishedDate"] != "2021-05-04" || meta["publishYear"] != "2021" {
+		t.Errorf("releaseDate must map to publishedDate/publishYear, got %v / %v", meta["publishedDate"], meta["publishYear"])
+	}
+	if isbn := la.ToStringSlice(meta["isbn"]); len(isbn) != 1 || isbn[0] != "9780593135204" {
+		t.Errorf("a single isbn string must become a list, got %v", meta["isbn"])
 	}
 	if body["monitored"] != true {
 		t.Errorf("expected monitored to default to true, got %v", body["monitored"])

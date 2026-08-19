@@ -122,8 +122,11 @@ func RegisterLibraryTools(server *mcp.Server, client la.Client, enabled func(str
 					"Could not resolve ASIN %s: %v", args.Asin, err), nil, nil
 			}
 
+			// The metadata endpoint returns authors/narrators/genres/series as
+			// object lists; /library/add binds them as string lists. Flatten to
+			// the shape the add endpoint (and Listenarr's own frontend) uses.
 			body := map[string]any{
-				"metadata":   meta,
+				"metadata":   la.FlattenAudibleMetadata(meta),
 				"monitored":  args.Monitored == nil || *args.Monitored,
 				"autoSearch": args.AutoSearch != nil && *args.AutoSearch,
 			}

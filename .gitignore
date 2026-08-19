@@ -26,6 +26,5 @@ Thumbs.db
 *.swp
 *~
 
-# Claude Code
+# Claude Code (CLAUDE.md is tracked — only local settings are ignored)
 .claude/
-CLAUDE.md
