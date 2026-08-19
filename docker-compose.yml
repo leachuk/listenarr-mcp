@@ -1,0 +1,49 @@
+# Streamable HTTP deployment of listenarr-mcp via Docker Compose.
+# For Kubernetes, use the manifests in k8s/ instead.
+#
+#   1. Create a .env file next to this one:
+#        LISTENARR_URL=http://192.168.0.129:30545
+#        LISTENARR_API_KEY=your_api_key
+#        HTTP_TOKEN=a_long_random_secret
+#   2. docker compose up -d
+#
+# The MCP endpoint is then at http://127.0.0.1:8080/mcp (send
+# `Authorization: Bearer <HTTP_TOKEN>`); /health is unauthenticated for monitoring.
+# Compose refuses to start until LISTENARR_API_KEY and HTTP_TOKEN are set.
+
+services:
+  listenarr-mcp:
+    image: 192.168.0.129:30050/listenarr-mcp:latest
+    # To build from source instead of pulling:
+    # build: .
+    container_name: listenarr-mcp
+    restart: unless-stopped
+    # Published on loopback only by default.
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      LISTENARR_URL: "${LISTENARR_URL:?set LISTENARR_URL in .env}"
+      LISTENARR_API_KEY: "${LISTENARR_API_KEY:?set LISTENARR_API_KEY in .env}"
+      # LISTENARR_TIMEOUT_SECONDS: "60"
+    command:
+      - "--http"
+      - "--addr"
+      - "0.0.0.0:8080"
+      - "--http-token"
+      - "${HTTP_TOKEN:?set HTTP_TOKEN in .env}"
+    # Hardening — the server is a single static binary that writes nothing to disk.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3

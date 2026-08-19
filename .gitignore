@@ -1,0 +1,31 @@
+# Go build output
+/listenarr-mcp
+build/
+dist/
+*.exe
+*.exe~
+*.test
+*.out
+
+# Go workspace
+go.work
+go.work.sum
+
+# Environment & secrets
+.env
+.env.*
+k8s/secret.yaml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*~
+
+# Claude Code
+.claude/
+CLAUDE.md

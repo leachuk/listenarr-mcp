@@ -1,0 +1,99 @@
+# Plain-Kubernetes alternative to k8s/mcpserver.yaml, for running without
+# ToolHive. Here the server serves streamable HTTP itself (`--http`) and does
+# its own bearer-token auth, rather than sitting behind ToolHive's proxy.
+#
+#   kubectl -n mcp create secret generic listenarr-mcp \
+#     --from-literal=LISTENARR_API_KEY='<listenarr api key>' \
+#     --from-literal=HTTP_TOKEN="$(openssl rand -hex 32)"
+#   kubectl apply -f k8s/plain/
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: listenarr-mcp
+  namespace: mcp
+  labels:
+    app.kubernetes.io/name: listenarr-mcp
+    app.kubernetes.io/component: mcp-server
+spec:
+  # MCP sessions are held in memory, so a client's session is bound to one pod.
+  # Scaling past 1 needs sticky sessions at the ingress; keep it at 1.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: listenarr-mcp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: listenarr-mcp
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: listenarr-mcp
+          image: 192.168.0.129:30050/listenarr-mcp:0.1.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--http"
+            - "--addr"
+            - "0.0.0.0:8080"
+            - "--http-token"
+            - "$(HTTP_TOKEN)"
+            - "--disable-destructive"
+          env:
+            # Listenarr lives in the `books` namespace on this cluster. This must
+            # be the in-cluster Service DNS name — inside this pod, localhost is
+            # this pod, not Listenarr.
+            - name: LISTENARR_URL
+              value: "http://listenarr.books.svc.cluster.local:4545"
+            - name: LISTENARR_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: listenarr-mcp
+                  key: LISTENARR_API_KEY
+            - name: HTTP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: listenarr-mcp
+                  key: HTTP_TOKEN
+            - name: LISTENARR_TIMEOUT_SECONDS
+              value: "60"
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          # /health reports only that the HTTP listener is up. It deliberately
+          # does NOT check Listenarr connectivity — a Listenarr outage should
+          # surface as a tool error, not restart this pod.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

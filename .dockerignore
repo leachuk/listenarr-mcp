@@ -1,0 +1,30 @@
+# Keep the build context minimal — only Go sources are needed for `go build .`.
+
+# VCS
+.git
+.gitignore
+
+# Build / release artifacts
+dist/
+build/
+*.tar.gz
+*.zip
+*.exe
+
+# Deployment manifests and CI (not used by the Docker build)
+k8s/
+.github/
+README.md
+docker-compose.yml
+
+# Secrets / local env
+.env
+.env.*
+
+# Editor / OS / tooling
+.claude/
+CLAUDE.md
+.vscode/
+.idea/
+.DS_Store
+*.log
