@@ -9,6 +9,8 @@ got stuck — through Listenarr's own REST API.
 Built in Go, following the architecture of
 [jellyfin-mcp](https://github.com/jaredtrent/jellyfin-mcp).
 
+**Note.** There is a dependency on a local docker registry if you're deploying this to a local k8s node. You'll need to change this for your own k8s setup. See https://github.com/leachuk/listenarr-mcp/blob/main/k8s/plain/deployment.yaml
+
 ## What it can do
 
 15 tools across 7 toolsets:
